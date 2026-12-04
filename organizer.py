@@ -1,8 +1,8 @@
 import json, argparse, datetime as dt, logging, os, re, time, uuid, hashlib
 from pathlib import Path
 import fitz, cv2, numpy as np, pytesseract
+from naming import valid_name, make_name, metadata
 
-NAME = re.compile(r'(\d{4}-\d{2}-\d{2})_(PR|OBR|OTHER)_(\d+)\.pdf', re.I)
 CONFIG = json.loads(Path(__file__).with_name('config.example.json').read_text(encoding='utf-8'))
 QR = re.compile(CONFIG['recognition']['qr_pattern'], re.I)
 
@@ -34,12 +34,6 @@ class Storage:
         return (self.root / p).joinpath(*rest)
 
 
-def valid_name(name):
-    m = NAME.fullmatch(name)
-    if not m: return None
-    try: return dt.date.fromisoformat(m[1]), m[2].upper(), m[3]
-    except ValueError: return None
-
 def image(page):
     pix = page.get_pixmap(matrix=fitz.Matrix(CONFIG['ocr']['dpi']/72,CONFIG['ocr']['dpi']/72), colorspace=fitz.csGRAY, alpha=False)
     return np.frombuffer(pix.samples, np.uint8).reshape(pix.height,pix.width)
@@ -51,7 +45,6 @@ def small(page):
 
 def recognize(page):
     im=image(page); detector=cv2.QRCodeDetector(); qr=''
-    # Try native and enhanced crops; the QR is normally on the left half.
     for a in (im, im[int(im.shape[0]*.30):int(im.shape[0]*.75), :int(im.shape[1]*.5)]):
         for b in (a,cv2.threshold(a,0,255,cv2.THRESH_BINARY+cv2.THRESH_OTSU)[1]):
             try: s,_,_=detector.detectAndDecode(b)
@@ -59,35 +52,37 @@ def recognize(page):
             if QR.fullmatch(s): qr=s; break
         if qr: break
     header=im[:int(im.shape[0]*.33)]
-    texts=[]
-    for a in (header,cv2.threshold(header,0,255,cv2.THRESH_BINARY+cv2.THRESH_OTSU)[1]):
-        texts.append(pytesseract.image_to_string(a,lang=CONFIG['ocr']['language'],config='--psm 6').upper())
-    types=set(); dates=set(); controls=set(); slip=False
+    texts=[pytesseract.image_to_string(a,lang=CONFIG['ocr']['language'],config='--psm 6') for a in (header,cv2.threshold(header,0,255,cv2.THRESH_BINARY+cv2.THRESH_OTSU)[1])]
+    types=set(); fields={}; heading=False
     for t in texts:
-        m=re.search(r'\b(OBR|PR)\s+ROUTING\s+SLIP\b',t)
-        if m: types.add(m[1]); slip=True
-        m=re.search(r'CONTROL\s*[#:]?\s*(\d{3,10})\b',t)
-        if m: controls.add(m[1])
-        m=re.search(r'DATE\s*[:]?\s*(\d{1,2})\s*/\s*(\d{1,2})\s*/\s*(\d{4})',t)
-        if m:
-            try: dates.add(dt.date(int(m[3]),int(m[1]),int(m[2])))
-            except ValueError: pass
-    if qr: types.add(qr.rsplit('_',1)[1].upper()); slip=True
+        heading |= bool(re.search(r'\bROUTING\s+SLIP\b',t,re.I))
+        m=re.search(r'\b(OBR|PR|OR|OTHER)\s+ROUTING\s+SLIP\b',t,re.I)
+        if m: types.add(m[1].upper())
+        for k,v in metadata(t).items():
+            if k not in fields: fields[k]=v
+            elif fields[k]!=v: fields[k]=None
+    if qr: types.add(qr.rsplit('_',1)[1].upper())
+    # Size alone is a candidate, not proof (receipts may also be A6).
+    confirmed=heading or bool(qr)
     name=None
-    if slip and len(types)==len(dates)==len(controls)==1:
-        name=f'{next(iter(dates))}_{next(iter(types))}_{next(iter(controls))}.pdf'
-    return slip,name,qr
+    required=('control','date','payee','particulars','office','amount')
+    if confirmed and len(types)==1 and all(fields.get(k) for k in required):
+        try: name=make_name(next(iter(types)),*(fields[k] for k in required),limit=CONFIG['recognition']['filename_max_bytes'])
+        except (ValueError,ArithmeticError): pass
+    return confirmed,name
 
 def inspect(path):
     with fitz.open(path) as doc:
         if not len(doc) or len(doc)%2: return [], 'Expected duplex pairs; odd page count'
         starts=[]
         for i in range(0,len(doc),2):
-            if not small(doc[i]): continue
-            slip,name,qr=recognize(doc[i])
-            logging.info('Candidate page %d: slip=%s name=%s QR=%s',i+1,slip,name,qr)
-            if not slip: return [],f'Uncertain small-sheet boundary at page {i+1}'
-            starts.append((i,name))
+            # All sheet fronts are checked: routing slips may be cropped or larger than A6.
+            slip,name=recognize(doc[i])
+            if slip:
+                starts.append((i,name))
+                logging.info('Confirmed routing slip at page %d, metadata complete=%s',i+1,bool(name))
+            elif small(doc[i]):
+                return [],f'Uncertain small-sheet boundary at page {i+1}'
         if not starts or starts[0][0]!=0: return [],'No confirmed first routing slip'
         return [(a,starts[j+1][0] if j+1<len(starts) else len(doc),n) for j,(a,n) in enumerate(starts)],None
 
@@ -104,7 +99,7 @@ def move(src,dst):
 
 def organize(src,name,root):
     date,kind,no=valid_name(name)
-    dst=root/'repository'/str(date.year)/kind.lower()/f'{date.month:02}'/f'{date}_{kind}_{no}.pdf'
+    dst=root/'repository'/kind/f'{date.year:04}'/f'{date.month:02}'/f'{date.day:02}'/name
     if dst.exists():
         folder=root/'duplicates' if sha(src)==sha(dst) else root/'review'/'conflicts'
         dst=unique(folder,name)

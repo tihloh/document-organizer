@@ -64,7 +64,7 @@ All local settings live in config.json, created from config.example.json. Existi
 - processing.poll_seconds and stability_seconds: file polling and quiet period.
 - recognition.qr_pattern and small_width_points/small_height_points: routing slip candidate settings.
 
-The repository organization remains YYYY/type/MM and filename YYYY-MM-DD_TYPE_CONTROL.pdf. Rename only verified single-document PDFs in review; unresolved batches and conflicts require manual resolution.
+The repository organization is type/YYYY/MM/DD with metadata-rich filenames. Rename only verified single-document PDFs in review; unresolved batches and conflicts require manual resolution.
 
 ## Optional commands
 
@@ -81,3 +81,7 @@ Stop the worker and back up data first. For a Git checkout run update.bat (Git r
 ## Limits
 
 Pilot only: OCR is not database validated and missed slips can merge sets. No automatic Windows startup, recovery or backup yet. Keep independent backups and physical originals as required. Windows installation has not been verified on the target server.
+
+## Batch detection and archive layout
+
+Each duplex batch contains multiple document sets; retain all scanned sides. All sheet fronts are checked for routing-slip text or a matching QR. A6 dimensions are supporting evidence; an unconfirmed A6 page sends the batch to review/batches rather than guessing. Complete metadata is required for automatic full filenames: `OBR - 12345 - 2026-01-31 - Sample Vendor - Supplies - Sample Office - 1234.50.pdf`. Names are sanitized for common Windows/macOS/Linux filename restrictions and capped by UTF-8 byte length (recognition.filename_max_bytes, default 160); long text fields are shortened. The destination is `repository/OBR/2026/01/31/` (type/year/month/day). PR, OR and OTHER are also valid manual types. A verified individual review file can use the full naming format or the legacy short `2026-01-31_OBR_12345.pdf`. Existing archived files are not migrated. OCR is not database validated; verify pilot output. Full-page recognition is slower than size-only filtering. Do not expose metadata-rich filenames or logs publicly. Run naming tests with `.\.venv\Scripts\python.exe -m unittest discover -s tests`.

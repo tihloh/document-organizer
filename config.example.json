@@ -27,6 +27,7 @@
     "small_height_points": [
       360,
       540
-    ]
+    ],
+    "filename_max_bytes": 160
   }
 }
