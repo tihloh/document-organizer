@@ -3,7 +3,7 @@ from pathlib import Path
 import fitz, cv2, numpy as np, pytesseract
 
 NAME = re.compile(r'(\d{4}-\d{2}-\d{2})_(PR|OBR|OTHER)_(\d+)\.pdf', re.I)
-CONFIG = {"paths" : {"root" : "F : /pbo-documents","incoming" : "incoming","processing" : "processing","repository" : "repository","review" : "review","duplicates" : "duplicates","originals" : "originals","logs" : "logs"},"ocr" : {"executable" : "","language" : "eng","dpi" : 288},"processing" : {"poll_seconds" : 3,"stability_seconds" : 15},"recognition" : {"qr_pattern" : "[0-9a-f]{13}_(pr|obr)","small_width_points" : [240,360],"small_height_points" : [360,540]}}
+CONFIG = json.loads(Path(__file__).with_name('config.example.json').read_text(encoding='utf-8'))
 QR = re.compile(CONFIG['recognition']['qr_pattern'], re.I)
 
 def load_config(path):
@@ -128,19 +128,34 @@ def process(src,root):
     move(staged,unique(root/'originals',src.name)); job.rmdir()
 
 def main():
-    p=argparse.ArgumentParser(); p.add_argument('--config',type=Path,default=Path(__file__).with_name('config.json')); p.add_argument('--root'); p.add_argument('--inspect'); p.add_argument('--tesseract'); args=p.parse_args()
+    p=argparse.ArgumentParser(); p.add_argument('--config',type=Path,default=Path(__file__).with_name('config.json')); p.add_argument('--root'); p.add_argument('--setup-check',action='store_true'); p.add_argument('--inspect'); p.add_argument('--tesseract'); args=p.parse_args()
     load_config(args.config)
     if args.tesseract or CONFIG['ocr']['executable']: pytesseract.pytesseract.tesseract_cmd=args.tesseract or CONFIG['ocr']['executable']
     elif os.name=='nt' and Path(r'C:\Program Files\Tesseract-OCR\tesseract.exe').exists(): pytesseract.pytesseract.tesseract_cmd=r'C:\Program Files\Tesseract-OCR\tesseract.exe'
     pytesseract.get_tesseract_version()
+    if any(lang not in pytesseract.get_languages(config='') for lang in CONFIG['ocr']['language'].split('+')): raise ValueError('Configured OCR language data is missing')
     logging.basicConfig(level=logging.INFO,format='%(asctime)s %(levelname)s %(message)s')
     if args.inspect:
         print(inspect(Path(args.inspect))); return
     root=Storage(args.root or CONFIG['paths']['root'])
-    for d in ('incoming','processing','repository','review','review/batches','review/conflicts','duplicates','logs','originals'): (root/d).mkdir(parents=True,exist_ok=True)
     locations=[(root/d).resolve() for d in ('incoming','processing','repository','review','duplicates','logs','originals')]
     if any(a==b or a in b.parents or b in a.parents for i,a in enumerate(locations) for b in locations[i+1:]): raise ValueError('Storage directories must not overlap')
+    for p in locations: p.mkdir(parents=True,exist_ok=True)
     if len({p.stat().st_dev for p in locations}) != 1: raise ValueError('All storage directories must be on one filesystem')
+    for d in ('review/batches','review/conflicts'): (root/d).mkdir(parents=True,exist_ok=True)
+    if args.setup_check:
+        # Verify directory write permissions and the hard-link operation used by archive moves.
+        for p in locations + [root/'review/batches',root/'review/conflicts']:
+            probe=p/('.setup-'+uuid.uuid4().hex)
+            link=probe.with_suffix('.link')
+            try:
+                with probe.open('xb') as f: f.write(b'setup check')
+                os.link(probe,link)
+            finally:
+                link.unlink(missing_ok=True)
+                probe.unlink(missing_ok=True)
+        print('Setup checks passed. Storage is ready:',root.root)
+        return
     logging.getLogger().addHandler(logging.FileHandler(root/'logs'/'organizer.log',encoding='utf-8'))
     if any((root/'processing').iterdir()): logging.warning('Unfinished processing jobs exist; inspect manually before recovery.')
     seen={}

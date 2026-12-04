@@ -43,6 +43,11 @@ if ($LASTEXITCODE -ne 0) { throw 'Setup failed.' }
 
 Then repeat the isolated test before running normally. If your configuration contains absolute directory overrides, change those to isolated test paths as well; `--root` alone does not override them. If Git is missing, install it with `winget install -e --id Git.Git` and reopen PowerShell. Internet access and installation permissions are needed for missing prerequisites.
 
+
+## All-in-one setup
+
+Run `powershell -NoProfile -ExecutionPolicy Bypass -File setup.ps1` from the project folder, or double-click `setup.bat`. Both use the same installer. It detects and installs missing Python 3.12 and Tesseract via WinGet, prepares the virtual environment, installs/checks packages, fills missing configuration defaults without resetting existing values, detects the OCR executable, creates storage directories, and checks OCR languages, imports, write permissions and hard-link support. Rerun after stopping the worker to repair/update dependencies. Optional `-Root "F:\pbo-test"` changes the configured root persistently; absolute directory overrides remain unchanged. Setup does not start processing automatically. Windows App Installer/WinGet, internet and sufficient permissions are required for missing packages; custom OCR languages, scanner SMB credentials, backups and Windows startup remain separate administrative tasks. Do not run two instances or run setup while the worker is active.
+
 ## Quick start (Windows)
 
 Download or clone the develop branch, double-click `setup.bat`, edit `config.json` if needed, then double-click `start.bat`. See [INSTALL.md](INSTALL.md) for testing and configuration. Use `update.bat` for Git checkouts after stopping the worker.

@@ -16,3 +16,5 @@ duplicates/
 logs/
 
 /config.json
+
+/config.setup.*.json
