@@ -1,10 +1,3 @@
 # Development rules
 
-- Develop on `develop`; keep `main` stable.
-- Never commit scanned records, real routing slips, credentials, production configuration or sensitive logs.
-- Use synthetic fixtures only.
-- Keep scanner ingestion, document separation, recognition and archive organization independent.
-- Incoming files are expected to be individual document sets when scanner-side separation is available. Do not silently merge or archive uncertain boundaries.
-- Preserve originals, prevent overwrites, and route uncertain metadata to review.
-- Validate manual filenames and dates before moving files.
-- Run tests before commits. Keep configuration portable and processing local by default.
+Read project `.ai-policy/INSTRUCTIONS.md`, `.ai-policy/RULES.md`, and config before work. Use authorized access to canonical private `tihloh/ai-policy` for relevant global policy and skills; never copy private memory into this public repo. Develop on `develop`; keep `main` stable. Use minimal, verified changes and synthetic fixtures. Preserve duplex originals and prevent overwrites. Uncertain boundaries go to batch review. Native scanner separation is optional; software must support combined batches. Never commit real scans, credentials, sensitive logs or production config. No new automatic GitHub Actions without approval.

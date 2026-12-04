@@ -1,0 +1,14 @@
+version: 1
+scope: project
+memory_sync:
+  enabled: true
+  scope: development_project_threads_only
+  general_repo: tihloh/ai-policy
+  mode: best_effort_checkpoints
+  automatic_background_sync: false
+permissions:
+  read_other_agent_memory: authorized_on_demand
+  write_own_agent_memory: allowed
+  write_other_agent_memory: explicit_scoped_authorization_only
+  write_shared_memory: authorized_review_only
+  sensitive_credentials: forbidden
