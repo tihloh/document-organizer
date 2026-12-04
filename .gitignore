@@ -14,3 +14,5 @@ review/
 originals/
 duplicates/
 logs/
+
+/config.json

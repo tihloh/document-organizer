@@ -1,74 +1,37 @@
-# Installation and operation (Windows)
+# Windows installation
 
-## 1. Prerequisites
+1. Download the develop branch ZIP from GitHub and extract it, or clone with Git.
+2. Double-click setup.bat. It detects Python 3.12 and Tesseract, installs missing prerequisites through winget, creates the virtual environment and config.json, and installs Python dependencies. Internet and installation permission are required. If winget is unavailable, install the missing prerequisite manually.
+3. Open config.json. Set paths.root to a test directory first, e.g. F:/pbo-test. Double-click start.bat.
+4. Copy a test PDF into incoming after directories appear. Verify all pages, metadata, original retention and review handling.
+5. Stop with Ctrl+C, set paths.root to the intended archive root, and restart start.bat. Run only one instance.
 
-Install Git, Python 3.12 and Tesseract OCR with English language data. Skip installed components.
+## Configuration
 
-```powershell
-winget install -e --id Git.Git
-winget install -e --id Python.Python.3.12
-winget install -e --id UB-Mannheim.TesseractOCR
-```
+All local settings live in config.json, created from config.example.json. Existing config is preserved on setup and updates. Restart after edits. Use forward slashes or escaped backslashes in JSON.
 
-Reopen PowerShell after installation. Check `git --version` and `py -3.12 --version`.
+- paths.root: base directory.
+- paths.incoming, processing, repository, review, duplicates, originals, logs: relative to root or absolute paths. Keep all on the same local NTFS filesystem, with no overlap. review/batches and review/conflicts are derived automatically. An absolute override remains absolute when changing root; for testing, check every override.
+- ocr.executable: blank for automatic discovery, or absolute Tesseract executable path.
+- ocr.language: installed Tesseract language code.
+- ocr.dpi: render resolution (72–600).
+- processing.poll_seconds and stability_seconds: file polling and quiet period.
+- recognition.qr_pattern and small_width_points/small_height_points: routing slip candidate settings.
 
-## 2. Download the project
+The repository organization remains YYYY/type/MM and filename YYYY-MM-DD_TYPE_CONTROL.pdf. Rename only verified single-document PDFs in review; unresolved batches and conflicts require manual resolution.
 
-```powershell
-cd E:\Projects
-git clone -b develop https://github.com/tihloh/document-organizer.git
-cd document-organizer
-```
+## Optional commands
 
-Use an existing directory instead of E:\Projects if necessary. For an existing checkout:
+From PowerShell: .\start.bat --inspect "F:\pbo-test\sample.pdf" performs read-only recognition. --root and --tesseract override config for that run.
 
-```powershell
-git checkout develop
-git pull --ff-only origin develop
-```
+## Scanner and security
 
-## 3. Install dependencies
+Duplex PDF, retain all sides, auto paper size, front first, A6 routing slip before each set. Set scanner SMB destination to incoming. Restrict shares to LAN and authorized users; never expose archives or logs publicly.
 
-```powershell
-powershell -ExecutionPolicy Bypass -File setup.ps1
-```
+## Updating and troubleshooting
 
-The script creates .venv and installs requirements.txt. If Tesseract is installed in a nonstandard location, supply --tesseract with the full executable path when running the organizer.
+Stop the worker and back up data first. For a Git checkout run update.bat (Git required). For a ZIP installation extract the new version separately and copy your local config.json, then run setup.bat. If setup cannot find an installed prerequisite, reopen it or configure Tesseract's executable manually. Inspect logs/organizer.log for processing errors. Do not delete interrupted jobs; recover manually.
 
-## 4. Test before deployment
+## Limits
 
-Configure the scanner for duplex PDF, automatic paper size, front first, blank-page removal disabled, one routing slip at the start of each set. Direct SMB scanning is supported by the scanner independently of this application.
-
-```powershell
-.\.venv\Scripts\python.exe organizer.py --root "F:\pbo-test"
-```
-
-The application creates the test directories. Copy a sample batch into F:\pbo-test\incoming. Wait for processing, inspect repository, review and originals, and check logs\organizer.log. Confirm page counts, boundaries, dates, control numbers and duplicate handling. Rename a verified individual PDF in review to YYYY-MM-DD_OBR_12345.pdf (or PR/OTHER) and confirm it moves automatically. Never simply rename an unresolved multi-document batch.
-
-For read-only recognition inspection, stop the worker or use a separate copy:
-
-```powershell
-.\.venv\Scripts\python.exe organizer.py --inspect "F:\pbo-test\sample.pdf"
-```
-
-## 5. Production operation
-
-After successful validation, stop the test worker with Ctrl+C. Run:
-
-```powershell
-.\.venv\Scripts\python.exe organizer.py
-```
-
-Default root: F:\pbo-documents. Override with --root if needed. Configure the scanner to send PDFs to the incoming directory via a restricted LAN share. Give the worker filesystem access to the root; keep the root and archive private. Use a single local NTFS volume and only one worker instance.
-
-Recognized files go to repository\YYYY\type\MM; unrecognized individual sets go to review. Uncertain batches go to review\batches and conflicting files to review\conflicts; these subdirectories require manual resolution. Identical outputs may go to duplicates. Original successfully split batches are retained in originals.
-
-## 6. Updates and troubleshooting
-
-Stop the worker, back up repository and pending files, pull the develop branch using the commands above, rerun setup.ps1 and repeat the isolated test before restarting. Do not delete unfinished processing directories; inspect and recover them manually.
-
-If OCR fails, confirm Tesseract is installed with English data. If no files appear, check scanner share permissions and the incoming path. If processing fails, inspect logs locally; do not commit or publish sensitive logs or scans.
-
-## Current limitations
-
-This is a pilot, not a validated production service. OCR is not database validated; missed routing slips or unexpected paper dimensions may cause incorrect grouping. Verify all outputs during the pilot. Automatic Windows startup, interrupted-job recovery and backup are not implemented. Keep independent backups and retain physical originals according to applicable retention requirements.
+Pilot only: OCR is not database validated and missed slips can merge sets. No automatic Windows startup, recovery or backup yet. Keep independent backups and physical originals as required. Windows installation has not been verified on the target server.

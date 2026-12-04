@@ -1,9 +1,38 @@
-import argparse, datetime as dt, logging, os, re, time, uuid, hashlib
+import json, argparse, datetime as dt, logging, os, re, time, uuid, hashlib
 from pathlib import Path
 import fitz, cv2, numpy as np, pytesseract
 
 NAME = re.compile(r'(\d{4}-\d{2}-\d{2})_(PR|OBR|OTHER)_(\d+)\.pdf', re.I)
-QR = re.compile(r'[0-9a-f]{13}_(pr|obr)', re.I)
+CONFIG = {"paths" : {"root" : "F : /pbo-documents","incoming" : "incoming","processing" : "processing","repository" : "repository","review" : "review","duplicates" : "duplicates","originals" : "originals","logs" : "logs"},"ocr" : {"executable" : "","language" : "eng","dpi" : 288},"processing" : {"poll_seconds" : 3,"stability_seconds" : 15},"recognition" : {"qr_pattern" : "[0-9a-f]{13}_(pr|obr)","small_width_points" : [240,360],"small_height_points" : [360,540]}}
+QR = re.compile(CONFIG['recognition']['qr_pattern'], re.I)
+
+def load_config(path):
+    def merge(base, custom):
+        for key, value in custom.items():
+            if key not in base: raise ValueError(f'Unknown config key: {key}')
+            if isinstance(base[key], dict):
+                if not isinstance(value, dict): raise ValueError(f'Expected object: {key}')
+                merge(base[key], value)
+            else: base[key] = value
+    if path.exists():
+        with path.open(encoding='utf-8-sig') as f: merge(CONFIG, json.load(f))
+    for key in ('poll_seconds','stability_seconds'):
+        if CONFIG['processing'][key] <= 0: raise ValueError(f'{key} must be positive')
+    if not 72 <= CONFIG['ocr']['dpi'] <= 600: raise ValueError('OCR dpi must be 72-600')
+    for key in ('small_width_points','small_height_points'):
+        a,b=CONFIG['recognition'][key]
+        if not 0<a<b: raise ValueError(f'Invalid {key}')
+    global QR
+    QR=re.compile(CONFIG['recognition']['qr_pattern'],re.I)
+
+class Storage:
+    def __init__(self, root):
+        self.root=Path(root).resolve()
+    def __truediv__(self, key):
+        first, *rest = key.split('/')
+        p=Path(CONFIG['paths'][first])
+        return (self.root / p).joinpath(*rest)
+
 
 def valid_name(name):
     m = NAME.fullmatch(name)
@@ -12,12 +41,13 @@ def valid_name(name):
     except ValueError: return None
 
 def image(page):
-    pix = page.get_pixmap(matrix=fitz.Matrix(4,4), colorspace=fitz.csGRAY, alpha=False)
+    pix = page.get_pixmap(matrix=fitz.Matrix(CONFIG['ocr']['dpi']/72,CONFIG['ocr']['dpi']/72), colorspace=fitz.csGRAY, alpha=False)
     return np.frombuffer(pix.samples, np.uint8).reshape(pix.height,pix.width)
 
 def small(page):
     w,h=sorted([page.rect.width,page.rect.height])
-    return 240 <= w <= 360 and 360 <= h <= 540
+    a,b=CONFIG['recognition']['small_width_points']; c,d=CONFIG['recognition']['small_height_points']
+    return a <= w <= b and c <= h <= d
 
 def recognize(page):
     im=image(page); detector=cv2.QRCodeDetector(); qr=''
@@ -31,7 +61,7 @@ def recognize(page):
     header=im[:int(im.shape[0]*.33)]
     texts=[]
     for a in (header,cv2.threshold(header,0,255,cv2.THRESH_BINARY+cv2.THRESH_OTSU)[1]):
-        texts.append(pytesseract.image_to_string(a,config='--psm 6').upper())
+        texts.append(pytesseract.image_to_string(a,lang=CONFIG['ocr']['language'],config='--psm 6').upper())
     types=set(); dates=set(); controls=set(); slip=False
     for t in texts:
         m=re.search(r'\b(OBR|PR)\s+ROUTING\s+SLIP\b',t)
@@ -98,15 +128,19 @@ def process(src,root):
     move(staged,unique(root/'originals',src.name)); job.rmdir()
 
 def main():
-    p=argparse.ArgumentParser(); p.add_argument('--root',default=r'F:\pbo-documents'); p.add_argument('--inspect'); p.add_argument('--tesseract'); args=p.parse_args()
-    if args.tesseract: pytesseract.pytesseract.tesseract_cmd=args.tesseract
+    p=argparse.ArgumentParser(); p.add_argument('--config',type=Path,default=Path(__file__).with_name('config.json')); p.add_argument('--root'); p.add_argument('--inspect'); p.add_argument('--tesseract'); args=p.parse_args()
+    load_config(args.config)
+    if args.tesseract or CONFIG['ocr']['executable']: pytesseract.pytesseract.tesseract_cmd=args.tesseract or CONFIG['ocr']['executable']
     elif os.name=='nt' and Path(r'C:\Program Files\Tesseract-OCR\tesseract.exe').exists(): pytesseract.pytesseract.tesseract_cmd=r'C:\Program Files\Tesseract-OCR\tesseract.exe'
     pytesseract.get_tesseract_version()
     logging.basicConfig(level=logging.INFO,format='%(asctime)s %(levelname)s %(message)s')
     if args.inspect:
         print(inspect(Path(args.inspect))); return
-    root=Path(args.root)
+    root=Storage(args.root or CONFIG['paths']['root'])
     for d in ('incoming','processing','repository','review','review/batches','review/conflicts','duplicates','logs','originals'): (root/d).mkdir(parents=True,exist_ok=True)
+    locations=[(root/d).resolve() for d in ('incoming','processing','repository','review','duplicates','logs','originals')]
+    if any(a==b or a in b.parents or b in a.parents for i,a in enumerate(locations) for b in locations[i+1:]): raise ValueError('Storage directories must not overlap')
+    if len({p.stat().st_dev for p in locations}) != 1: raise ValueError('All storage directories must be on one filesystem')
     logging.getLogger().addHandler(logging.FileHandler(root/'logs'/'organizer.log',encoding='utf-8'))
     if any((root/'processing').iterdir()): logging.warning('Unfinished processing jobs exist; inspect manually before recovery.')
     seen={}
@@ -118,7 +152,7 @@ def main():
                 try:
                     st=src.stat(); sig=(st.st_size,st.st_mtime_ns); prev=seen.get(src)
                     if not prev or prev[0]!=sig: seen[src]=(sig,time.monotonic()); continue
-                    if time.monotonic()-prev[1]<15: continue
+                    if time.monotonic()-prev[1]<CONFIG['processing']['stability_seconds']: continue
                     if folder=='review' and not valid_name(src.name): continue
                     if folder=='incoming': process(src,root)
                     else:
@@ -127,6 +161,6 @@ def main():
                         organize(src,src.name,root)
                     seen.pop(src,None)
                 except Exception: logging.exception('Processing failed: %s',src); seen.pop(src,None)
-        seen={k:v for k,v in seen.items() if k in current}; time.sleep(3)
+        seen={k:v for k,v in seen.items() if k in current}; time.sleep(CONFIG['processing']['poll_seconds'])
 
 if __name__=='__main__': main()

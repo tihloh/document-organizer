@@ -1,0 +1,32 @@
+{
+  "paths": {
+    "root": "F:/pbo-documents",
+    "incoming": "incoming",
+    "processing": "processing",
+    "repository": "repository",
+    "review": "review",
+    "duplicates": "duplicates",
+    "originals": "originals",
+    "logs": "logs"
+  },
+  "ocr": {
+    "executable": "",
+    "language": "eng",
+    "dpi": 288
+  },
+  "processing": {
+    "poll_seconds": 3,
+    "stability_seconds": 15
+  },
+  "recognition": {
+    "qr_pattern": "[0-9a-f]{13}_(pr|obr)",
+    "small_width_points": [
+      240,
+      360
+    ],
+    "small_height_points": [
+      360,
+      540
+    ]
+  }
+}

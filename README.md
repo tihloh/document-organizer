@@ -1,16 +1,9 @@
 # Document Organizer
 
-Local pilot for duplex scanned batches. Detects A6 routing-slip fronts, reads QR and OCR metadata, splits PDFs, preserves originals and organizes files by date/type/control number. Uncertain boundaries go to review/batches; unidentified individual sets go to review. Rename an individual review PDF to YYYY-MM-DD_OBR_12345.pdf (or PR/OTHER) to archive automatically.
+Local pilot for scanned PDF separation, OCR recognition and archive organization.
 
-## Installation
+## Quick start (Windows)
 
-See the [complete Windows installation and operation guide](INSTALL.md) for prerequisites, cloning, setup, testing, deployment, updating and troubleshooting.
+Download or clone the develop branch, double-click `setup.bat`, edit `config.json` if needed, then double-click `start.bat`. See [INSTALL.md](INSTALL.md) for testing and configuration. Use `update.bat` for Git checkouts after stopping the worker.
 
-Quick start: Install Python 3.12 and Tesseract OCR (English). Run:
-
-    powershell -ExecutionPolicy Bypass -File setup.ps1
-    .\.venv\Scripts\python.exe organizer.py --root "F:\pbo-test"
-
-Default root: F:\pbo-documents. Use --inspect PATH for read-only inspection; --tesseract PATH for a custom executable.
-
-Scanner: duplex, retain all sides, auto paper size, front first, A6 slip before each set. Run one instance; use a single local NTFS volume. Pilot on copies and verify every output. OCR is not database validated; missing slips or unusual sizes can escape detection. Interrupted jobs need manual recovery. No automatic backup or Windows service yet. Never commit real scans or logs.
+The pilot requires duplex scans with all sides retained and automatic paper sizing. Verify every output before production use. Never commit actual scans or logs.
