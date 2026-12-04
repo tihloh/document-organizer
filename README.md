@@ -2,7 +2,11 @@
 
 Local pilot for duplex scanned batches. Detects A6 routing-slip fronts, reads QR and OCR metadata, splits PDFs, preserves originals and organizes files by date/type/control number. Uncertain boundaries go to review/batches; unidentified individual sets go to review. Rename an individual review PDF to YYYY-MM-DD_OBR_12345.pdf (or PR/OTHER) to archive automatically.
 
-Install Python 3.12 and Tesseract OCR (English). Run:
+## Installation
+
+See the [complete Windows installation and operation guide](INSTALL.md) for prerequisites, cloning, setup, testing, deployment, updating and troubleshooting.
+
+Quick start: Install Python 3.12 and Tesseract OCR (English). Run:
 
     powershell -ExecutionPolicy Bypass -File setup.ps1
     .\.venv\Scripts\python.exe organizer.py --root "F:\pbo-test"
